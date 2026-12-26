@@ -1,160 +1,93 @@
-<p align="left">
-  <img src="/media/design/svg/D2P_logo.svg" width="620"/>
-</p>
-<p align="left">
-    <img src="/media/design/svg/GitHub_logo.svg" width="120"/>&nbsp;
-    <a href="https://extensions.gnome.org/extension/1160/dash-to-panel/" style="margin-left: 20px">
-        <img src="/media/design/svg/Gnome_logo.svg" width="120px"/>
-    </a>&nbsp;
-    <a href="https://www.paypal.com/donate/?hosted_button_id=5DCVELP7BSAVQ">
-        <img src="https://www.paypalobjects.com/en_US/i/btn/btn_donateCC_LG.gif" />
-    </a>
-</p>
+# Dash to Panel (modified version)
 
-![](media/design/png/dtp-main-p2.png)
+[![GNOME 46–51](https://img.shields.io/badge/GNOME-46--51-blue.svg)](metadata.json)
+[![License: GPL v2 or later](https://img.shields.io/badge/License-GPLv2%2B-blue.svg)](COPYING)
 
-### Introduction
+A modified version of [Dash to Panel](https://github.com/home-sweet-gnome/dash-to-panel), a taskbar for GNOME Shell with
+application launchers, running windows, the clock and the system icons in one panel.
 
-Dash to Panel is an icon taskbar for Gnome Shell. This extension moves the dash into the gnome main panel so that the application launchers and system tray are combined into a single panel, similar to that found in KDE Plasma and Windows 7+. A separate dock is no longer needed for easy access to running and favorited applications. 
+![Dash to Panel](media/design/png/dtp-main-p2.png)
 
-Beyond that, just about every aspect of the panel is fully customizable. From positioning and scaling panel elements to running indicators to multi-monitor display, to window previews and even intellihide, Dash to Panel has everything you need to make your workspace feel like home.
+This repository is a published copy. It takes no issues or contributions.
 
-### Features
+## What is different
 
-|Customizable appearance|
-|:-----:|
-|![screenshot](media/design/gif/customizable.gif)|
-|Hide & show panel elements and set their positions, sizes & colors|
+- The workspace selector has its own place in the panel, in the taskbar or in the right box.
+- Window buttons and tray items have separate corner radii.
+- Hovering highlights the whole button, and the clock's highlight includes the notification bell.
+- One setting, Status Item Spacing, sets equal gaps between all icons and texts in the tray.
+- Importing settings shows the commands that the file adds to the context menus, and asks first.
+- Launcher badges, which any program can send, are checked and accepted only for installed applications.
+- Disabling the extension or locking the screen puts everything in GNOME Shell back.
+- There are no install or update messages.
 
-##
+## Installation
 
-<table>
-    <thead>
-        <tr>
-            <th colspan=2>Customizable running indicators</th>
-        </tr>
-    </thead>
-    <tbody>
-        <tr>
-            <td align="center">Metro</td>
-            <td align="center">Ciliora/Dashes</td>
-        </tr> 
-        <tr>
-            <td align="center"><img src="media/design/png/metro.png"/></td>
-            <td align="center"><img src="media/design/png/ciliora-dashes.png"/></td>
-        </tr>
-        <tr>
-            <td align="center">Ciliora</td>
-            <td align="center">Squares/Segmented</td>
-        </tr> 
-        <tr>
-            <td align="center"><img src="media/design/png/ciliora.png"/></td>
-            <td align="center"><img src="media/design/png/squares-segments.png"/></td>
-        </tr>
-        <tr>
-            <td align="center">Dashes</td>
-            <td align="center">Dots/Solid</td>
-        </tr> 
-        <tr>
-            <td align="center"><img src="media/design/png/dashes.png"/></td>
-            <td align="center"><img src="media/design/png/dots-solid.png"/></td>
-        </tr>
-        <tr>
-            <td colspan=2 align="center">Set position, style, weight & color of running indicators to easily and quickly identify focused and unfocused applications</td>
-        </tr>
-    </tbody>
-</table>
+Download the package and `SHA256SUMS` from the
+[latest release](https://github.com/tiagosantosvdl/gnome-shell-extension-dash-to-panel/releases/latest), and check it with
+`sha256sum --check --ignore-missing SHA256SUMS`.
 
-##
+- **Debian and Ubuntu:** `sudo apt install ./gnome-shell-extension-dash-to-panel-tiagosantosvdl_<version>_all.deb`
+- **Other distributions:** run
+  `gnome-extensions install gnome-shell-extension-dash-to-panel-tiagosantosvdl_<version>.zip`
 
-|Live Previews on Hover|
-|:-----:|
-|![screenshot](media/design/gif/previews.gif)|
-|Hover over the launcher icon for an open application to get a live window preview|
+This version uses the settings of the original Dash to Panel, so disable the original first. Log out and back in, then run:
 
-##
-|Launch by Number|
-|:-----:|
-|![](media/design/png/indicators-num.png.png)|
-|Optionally launch your favorite applications via keyboard|
+```sh
+gnome-extensions disable dash-to-panel@jderose9.github.com
+gnome-extensions enable dash-to-panel@tiagosantosvdl.github.io
+```
 
-##
+## Use
 
-|Panel Intellihide|
-|:-----:|
-|![Intellihide](media/design/gif/Intellihide.gif)|
-|Hide and reveal the panel according to your set preferences|
+```sh
+gnome-extensions prefs dash-to-panel@tiagosantosvdl.github.io
+```
 
-##
-|Additional Features|Feature Implemented|
-|:-----|:-----:|
-|Add "Show Desktop" button to panel|![](media/design/png/done.png)|
-|Isolate running apps by workspaces and/or monitors|![](media/design/png/done.png)|
-|Custom click behaviors (launch new window, cycle open windows, minimize, etc)|![](media/design/png/done.png)|
-|Integrate native Gnome appMenu into right-click secondary menu|![](media/design/png/done.png)|
-|Multi-monitor support|![](media/design/png/done.png)|
-|Dynamic transparency|![](media/design/png/done.png)|
-|Ungroup application windows|![](media/design/png/done.png)|
-|Export and import settings|![](media/design/png/done.png)|
-##
+- **Workspace selector:** enable GNOME's Workspace Indicator extension, then move **Workspace selector** between
+  **Taskbar** and **Right box** under **Position**. It is shown on the panel that replaces GNOME's top bar.
+- **Corners:** **Window button border radius** and **Tray border radius** under **Style**, from 0 (square) to 20 pixels.
+- **Spacing:** **Status Item Spacing** under **Fine-Tune**. While it is set, tray item padding is not used.
 
-### Installation
+For everything else, see the
+[guide of the original](https://github.com/home-sweet-gnome/dash-to-panel/wiki/Enable-and-Customize#customize-it).
 
-**To install the most recent official release:
-[Visit Dash-to-Panel at GNOME Extensions](https://extensions.gnome.org/extension/1160/dash-to-panel/)**
+![Panel appearance](media/design/gif/customizable.gif)
 
-To install a development version from source, please see the [Installation wiki page](https://github.com/home-sweet-gnome/dash-to-panel/wiki/Installation).
+![Window previews](media/design/gif/previews.gif)
 
-## 
-### FAQ
+Messages are in the journal:
 
-How do I customize the panel? [See the Wiki](https://github.com/home-sweet-gnome/dash-to-panel/wiki/Enable-and-Customize#customize-it)
+```sh
+journalctl --user --boot --grep 'dash-to-panel|Dash to Panel'
+```
 
-How do I embed my bottom left notification drawer into the panel like a system tray? [Top Icons Plus](https://extensions.gnome.org/extension/2311/topicons-plus) or [(K)StatusNotifierItem/AppIndicator Support](https://extensions.gnome.org/extension/615/appindicator-support)
+## Build from source
 
-How do I add a traditional start menu? [Arc Menu](https://extensions.gnome.org/extension/3628/arcmenu/)
+On Debian and Ubuntu:
 
-How do I disable the hot corner? [No Topleft Hot Corner](https://extensions.gnome.org/extension/118/no-topleft-hot-corner)
+```sh
+sudo apt install git gettext libglib2.0-bin make python3 dpkg-dev
+git clone https://github.com/tiagosantosvdl/gnome-shell-extension-dash-to-panel.git
+cd gnome-shell-extension-dash-to-panel
+make release
+```
 
-How do I move the notifications to somewhere other than the top center? [Notification Banner Reloaded](https://extensions.gnome.org/extension/4651/notification-banner-reloaded/)
+The packages are written to `dist/`. `make install` installs the extension for your user only.
 
-How do I display Minimize & Maximize buttons? In the Tweak Tool application, turn on `Windows > Titlebar Buttons > Minimize & Maximize`.
+## Credits and license
 
-How do I reset the extension to its default settings? `dconf reset -f /org/gnome/shell/extensions/dash-to-panel/`.
+Dash to Panel is by [@jderose9](https://github.com/jderose9), [@charlesg99](https://github.com/charlesg99) and the
+contributors and translators below. Much of the code comes from
+[Dash to Dock](https://micheleg.github.io/dash-to-dock/index.html) and
+[ZorinOS Taskbar](https://github.com/ZorinOS/zorin-taskbar). Anchor positioning uses work from
+[Bottom Panel](https://github.com/Thoma5/gnome-shell-extension-bottompanel). Panel movement follows
+[Frippery Move Clock](http://frippery.org/extensions/) by R M Yorston, and inline-style traversal draws on
+StatusAreaHorizontalSpacing.
 
-## 
-### Themes
-While this extension works well with most popular Gnome Shell themes, the following themes are known to have explicitly added custom styles for this extension:
-- [Ciliora Tertia](https://github.com/zagortenay333/ciliora-tertia-shell) / [Ciliora Secunda](https://github.com/zagortenay333/ciliora-secunda-shell)
-- [Plano](https://github.com/lassekongo83/plano-theme)
+Licensed under [GPL-2.0-or-later](COPYING). [NOTICE](NOTICE) lists the authors, the changes and the licenses of the parts.
 
-
-## 
-### Compatibility
-
-This extension has been tested with Gnome 3.18+.
-
-This extension manipulates the Gnome Main Panel, aka Top Bar. So, most other extensions which operate on the top bar should be compatible.
-
-##
-### Volunteers needed!
-
-This extension could be even better with your help! Any items in the issue tracker labelled `help wanted` or `good first issue` are up for grabs. For more info, see the [Contributing wiki page](https://github.com/home-sweet-gnome/dash-to-panel/wiki/Contributing).
-
-## 
-### Credits
-
-This extension is developed and maintained by [@jderose9](https://github.com/jderose9) and [@charlesg99](https://github.com/charlesg99).
-
-Significant portions of code in this extension were derived from [Dash-to-Dock](https://micheleg.github.io/dash-to-dock/index.html).
-
-Additional credits: This extension leverages the work for [ZorinOS Taskbar](https://github.com/ZorinOS/zorin-taskbar) (used in [ZorinOS](https://zorinos.com/)) to show window previews and allow the dash from [Dash-to-Dock](https://micheleg.github.io/dash-to-dock/index.html) to be embedded in the Gnome main panel.
-Code to set anchor position taken from [Thoma5/gnome-shell-extension-bottompanel](https://github.com/Thoma5/gnome-shell-extension-bottompanel).
-Pattern for moving panel contents based on [Frippery Move Clock](http://frippery.org/extensions/) by R M Yorston.
-Ideas for recursing child actors and assigning inline styles are based on code from the extension [StatusAreaHorizontalSpacing](https://bitbucket.org/mathematicalcoffee/status-area-horizontal-spacing-gnome-shell-extension).
-##
-
-#### Thanks to the following people for contributing via pull requests:
+### Contributors
 
 - @franglais125 for launching apps by number (w/ overlay), bug fixes, and issue support
 - @LinxGem33 and @sbarrett322 for artwork, logos, screenshots and design effort
@@ -180,19 +113,11 @@ Ideas for recursing child actors and assigning inline styles are based on code f
 - @JimBroad for grayscale icons
 - @lufog for Gnome 50 support
 
-#### Bug Fixes: 
+### Bug fixes
 @imrvelj, @Teslator, @bil-elmoussaoui, @brandon-schumann, @sw9, @rockon999 , @lexruee, @3v1n0, @freeroot, @moqmar, @ArtyomZorin, @lkc0987, @saibotk, @vanillajonathan, @Zkdc, @leebickmtu, @l3nn4rt, @Melix19, @Aikatsui, @melix99, @kyrillzorin, @oneshadab, @CorvetteCole, @vantu5z, @spectreseven1138, @aperezdc, @smedir, @lucaxvi, @andyholmes, @vowstar, @T99Rots, @City-busz, @guoqiyi, @gcrabbe, @Anduin2017, @xalt7x, @Survolog, @TorosFanny
 
-#### Documentation Improvements:
+### Documentation
 @BoQsc, @zakkak, @dandv, @elliotwutingfeng
 
-#### Translations: 
+### Translations
 @frnogueira / @victorwpbastos / @vagkaefer / @jotavionm (pt_BR), @zeten30 / @Amereyeu (cs), @franglais125 / @calotam / @oeramirez / @jhonatanseminario / @oscfdezdz (es), @LaurentTreguier / @SolarLiner / @DelphinPETER (fr), @elsieholmes / @xalt7x (uk), @hosiet / @zhmars (zh\_CN), @jonnius / @linuxr01 / @Etamuk / @daPhipz (de), @urbalazs / @pappfer (hu), @crayxt (kk), @pkomur / @MartinPL / @alex4401 / @konradmb / @alewicki95 / @0rzech (pl), @AlexGluck / @GoodNike / @rjapolov / @vantu5z / @Keleth / @code-ascend / @antohami (ru), @sicklylife-jp / @ryonakano / @nexryai / @Umoxfo (ja), @oltulu / @TeknoMobil / @daenney / @osmancoskun (tr), @sbadux / @kowalski7cc / @l3nn4rt / @albanobattistella (it), @OriginCode / @pan93412 (zh\_TW), @ojn (sv), @frandieguez (gl), @kuroehanako / @MarongHappy (ko), @jose1711 / @dodog (sk), @eshagh79 (fa), @EkaterinePapava (ka), @jamalkamaladdin (az)
-
-
-## 
-### License & Terms ![](media/design/png/copyleft-16.png)
-
-Dash to Panel is available under the terms of the GPL-v2 or later license See [`COPYING`](https://github.com/home-sweet-gnome/dash-to-panel/blob/master/COPYING) for details.
-
-![](https://img.shields.io/badge/Language-JavaScript-yellow.svg) ![](https://img.shields.io/badge/Licence-GPL--2.0-blue.svg)

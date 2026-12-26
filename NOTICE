@@ -1,0 +1,15 @@
+Dash to Panel, modified version
+
+This is a modified version of Dash to Panel,
+https://github.com/home-sweet-gnome/dash-to-panel,
+by Jason DeRose, Charles Gagnon and contributors, whom README.md names together
+with the projects that the code derives from.
+
+Modified by Tiago Santos since 2026-10-09, starting from upstream commit
+2160163 of 2026-10-08.
+Source files changed from the original carry a line with the date of their first
+change.
+
+Licensed under the GNU General Public License, version 2 or (at your option) any
+later version; see COPYING. desktopIconsIntegration.js, Copyright (C) 2021 Sergio
+Costas, is licensed under the 1-clause BSD license in that file.

@@ -1,7 +1,8 @@
 {
   "type": "module",
   "scripts": {
-    "lint": "prettier 'src/**/*.js' --write && eslint 'src/**/*.js' --fix"
+    "lint": "prettier 'src/**/*.js' --write && eslint 'src/**/*.js' --fix",
+    "lint:ci": "prettier 'src/**/*.js' --check && eslint 'src/**/*.js'"
   },
   "devDependencies": {
     "@eslint/js": "^9.19.0",

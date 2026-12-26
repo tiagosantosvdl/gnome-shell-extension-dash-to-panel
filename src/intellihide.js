@@ -1,3 +1,4 @@
+// Modified by Tiago Santos since 2026-12-22 (see NOTICE).
 /*
  * This file is part of the Dash-To-Panel extension for Gnome 3
  *
@@ -52,6 +53,13 @@ export const Hold = {
   PERMANENT: 2,
   NOTIFY: 4,
 }
+
+// A full-screen window that is shown directly would cover a panel that is
+// visible while auto-hide is on.
+export const updateDisplayUnredirect = (panels) =>
+  Utils.setDisplayUnredirect(
+    !panels.some((p) => p.intellihide.enabled && p.panelBox.visible),
+  )
 
 export const Intellihide = class {
   constructor(dtpPanel) {
@@ -158,6 +166,8 @@ export const Intellihide = class {
 
     this._signalsHandler.destroy()
     this._timeoutsHandler.destroy()
+
+    if (!reset) updateDisplayUnredirect(this._panelManager.allPanels)
   }
 
   destroy() {
@@ -308,21 +318,28 @@ export const Intellihide = class {
       ])
     }
 
-    PointerWatcher.getPointerWatcher().then(
-      (w) =>
-        (this._pointerWatch = w.addWatch(CHECK_POINTER_MS, (x, y) =>
-          this._checkMousePointer(x, y),
-        )),
-    )
+    let removed = false
+    let removeWatch = null
+
+    this._removePointerWatch = () => {
+      removed = true
+      removeWatch?.()
+    }
+
+    PointerWatcher.getPointerWatcher().then((w) => {
+      if (removed) return
+
+      let watch = w.addWatch(CHECK_POINTER_MS, (x, y) =>
+        this._checkMousePointer(x, y),
+      )
+
+      removeWatch = () => w._removeWatch(watch)
+    })
   }
 
   _removeRevealMechanism() {
-    if (this._pointerWatch) {
-      PointerWatcher.getPointerWatcher().then((w) => {
-        w._removeWatch(this._pointerWatch)
-        this._pointerWatch = 0
-      })
-    }
+    this._removePointerWatch?.()
+    this._removePointerWatch = null
 
     if (this._pressureBarrier) {
       this._pressureBarrier.destroy()

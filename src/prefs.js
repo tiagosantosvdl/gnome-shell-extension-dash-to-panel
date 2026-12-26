@@ -1,3 +1,4 @@
+// Modified by Tiago Santos since 2026-10-09 (see NOTICE).
 /*
  * This file is part of the Dash-To-Panel extension for Gnome 3
  *
@@ -23,7 +24,6 @@
 import Adw from 'gi://Adw'
 import GdkPixbuf from 'gi://GdkPixbuf'
 import Gio from 'gi://Gio'
-import GioUnix from 'gi://GioUnix'
 import GLib from 'gi://GLib'
 import GObject from 'gi://GObject'
 import Gtk from 'gi://Gtk'
@@ -31,6 +31,7 @@ import Gdk from 'gi://Gdk'
 
 import * as PanelSettings from './panelSettings.js'
 import * as Pos from './panelPositions.js'
+import { getEntriesInSettingsFile, parseEntries } from './contextMenu.js'
 
 import {
   ExtensionPreferences,
@@ -276,6 +277,36 @@ const Preferences = class {
     return PanelSettings.getPanelPosition(this._settings, monitorIndex)
   }
 
+  _savePanelSettingsDefaults(monitorIndex = this._currentMonitorIndex) {
+    if (!this.monitors[monitorIndex]) return
+
+    PanelSettings.setMonitorSettingDefault(
+      this._settings,
+      'panel-anchors',
+      PanelSettings.getPanelAnchor(this._settings, monitorIndex),
+    )
+    PanelSettings.setMonitorSettingDefault(
+      this._settings,
+      'panel-element-positions',
+      PanelSettings.getPanelElementPositions(this._settings, monitorIndex),
+    )
+    PanelSettings.setMonitorSettingDefault(
+      this._settings,
+      'panel-lengths',
+      PanelSettings.getPanelLength(this._settings, monitorIndex),
+    )
+    PanelSettings.setMonitorSettingDefault(
+      this._settings,
+      'panel-positions',
+      PanelSettings.getPanelPosition(this._settings, monitorIndex),
+    )
+    PanelSettings.setMonitorSettingDefault(
+      this._settings,
+      'panel-sizes',
+      PanelSettings.getPanelSize(this._settings, monitorIndex),
+    )
+  }
+
   _setPanelPosition(position) {
     const monitorSync = this._settings.get_boolean(
       'panel-element-positions-monitors-sync',
@@ -283,9 +314,14 @@ const Preferences = class {
     const monitorsToSetFor = monitorSync
       ? Object.keys(this.monitors)
       : [this._currentMonitorIndex]
-    monitorsToSetFor.forEach((monitorIndex) => {
-      PanelSettings.setPanelPosition(this._settings, monitorIndex, position)
-    })
+    PanelSettings.setPanelPosition(this._settings, monitorsToSetFor, position)
+    if (monitorSync)
+      PanelSettings.setMonitorSettingDefault(
+        this._settings,
+        'panel-positions',
+        position,
+      )
+
     this._setAnchorLabels(this._currentMonitorIndex)
   }
 
@@ -462,13 +498,17 @@ const Preferences = class {
         child = child.get_next_sibling()
       }
 
-      monitors.forEach((m) =>
-        PanelSettings.setPanelElementPositions(
-          this._settings,
-          m,
-          newPanelElementPositions,
-        ),
+      PanelSettings.setPanelElementPositions(
+        this._settings,
+        monitors,
+        newPanelElementPositions,
       )
+      if (monitorSync)
+        PanelSettings.setMonitorSettingDefault(
+          this._settings,
+          'panel-element-positions',
+          newPanelElementPositions,
+        )
     }
 
     labels[Pos.SHOW_APPS_BTN] = _('Show Applications button')
@@ -479,6 +519,7 @@ const Preferences = class {
     labels[Pos.LEFT_BOX] = _('Left box')
     labels[Pos.CENTER_BOX] = _('Center box')
     labels[Pos.RIGHT_BOX] = _('Right box')
+    labels[Pos.WORKSPACE_SELECTOR] = _('Workspace selector')
     labels[Pos.DESKTOP_BTN] = _('Desktop button')
 
     panelElementPositions.forEach((el) => {
@@ -1147,6 +1188,12 @@ const Preferences = class {
     this._settings.connect(
       'changed::panel-element-positions-monitors-sync',
       () => {
+        if (
+          this._settings.get_boolean('panel-element-positions-monitors-sync')
+        ) {
+          this._savePanelSettingsDefaults()
+        }
+
         // The anchor combo box may has different labels for single- or all-monitor configuration.
         this._setAnchorLabels(this._currentMonitorIndex)
       },
@@ -1201,9 +1248,13 @@ const Preferences = class {
       const monitorsToSetFor = monitorSync
         ? Object.keys(this.monitors)
         : [this._currentMonitorIndex]
-      monitorsToSetFor.forEach((monitorIndex) => {
-        PanelSettings.setPanelLength(this._settings, monitorIndex, value)
-      })
+      PanelSettings.setPanelLength(this._settings, monitorsToSetFor, value)
+      if (monitorSync)
+        PanelSettings.setMonitorSettingDefault(
+          this._settings,
+          'panel-lengths',
+          value,
+        )
 
       maybeSetPanelLengthScaleValueChange(value)
       this._setPanelLenghtWidgetSensitivity(value)
@@ -1240,9 +1291,13 @@ const Preferences = class {
           const monitorsToSetFor = monitorSync
             ? Object.keys(this.monitors)
             : [this._currentMonitorIndex]
-          monitorsToSetFor.forEach((monitorIndex) => {
-            PanelSettings.setPanelAnchor(this._settings, monitorIndex, value)
-          })
+          PanelSettings.setPanelAnchor(this._settings, monitorsToSetFor, value)
+          if (monitorSync)
+            PanelSettings.setMonitorSettingDefault(
+              this._settings,
+              'panel-anchors',
+              value,
+            )
         }
       })
 
@@ -2974,7 +3029,7 @@ const Preferences = class {
 
     let expanders = []
     let contextMenuGroup = this._builder.get_object('context_menu_group')
-    let contextMenuActions = JSON.parse(
+    let contextMenuActions = parseEntries(
       this._settings.get_string('context-menu-entries'),
     )
     let contextMenuAddButton = this._builder.get_object(
@@ -3015,7 +3070,7 @@ const Preferences = class {
       expanders = []
 
       contextMenuActions.forEach((a, i) => {
-        let expander = new Adw.ExpanderRow()
+        let expander = new Adw.ExpanderRow({ use_markup: false })
         let textRow = new Adw.EntryRow()
         let commandRow = new Adw.EntryRow()
 
@@ -3340,9 +3395,13 @@ const Preferences = class {
           const monitorsToSetFor = monitorSync
             ? Object.keys(this.monitors)
             : [this._currentMonitorIndex]
-          monitorsToSetFor.forEach((monitorIndex) => {
-            PanelSettings.setPanelSize(this._settings, monitorIndex, value)
-          })
+          PanelSettings.setPanelSize(this._settings, monitorsToSetFor, value)
+          if (monitorSync)
+            PanelSettings.setMonitorSettingDefault(
+              this._settings,
+              'panel-sizes',
+              value,
+            )
         },
       },
       panelLengthScale,
@@ -3359,6 +3418,12 @@ const Preferences = class {
       {
         objectName: 'global_border_radius_scale',
         valueName: 'global-border-radius',
+        range: [5, 4, 3, 2, 1, 0],
+        rangeFactor: 4,
+      },
+      {
+        objectName: 'tray_border_radius_scale',
+        valueName: 'tray-border-radius',
         range: [5, 4, 3, 2, 1, 0],
         rangeFactor: 4,
       },
@@ -3403,9 +3468,12 @@ const Preferences = class {
         range: DEFAULT_PADDING_SIZES,
       },
       {
+        // Stored as the padding on each side of an item, shown as the gap.
         objectName: 'statusicon_padding_scale',
         valueName: 'status-icon-padding',
-        range: DEFAULT_PADDING_SIZES,
+        range: [16, 12, 8, 6, 4, 2, 0, -1],
+        rangeFactor: 2,
+        formatValue: (value) => `${value < 0 ? value : value * 2} px`,
       },
       {
         objectName: 'highlight_appicon_borderradius',
@@ -3463,6 +3531,8 @@ const Preferences = class {
       if (!scaleInfo.manualConnect) connectValueChanged(scaleObj, scaleInfo)
 
       scaleObj.set_format_value_func((scale, value) => {
+        if (scaleInfo.formatValue) return scaleInfo.formatValue(value)
+
         return `${value * (factor || 1)} ${scaleInfo.unit || 'px'}`
       })
 
@@ -3477,6 +3547,14 @@ const Preferences = class {
         scaleObj.set_inverted(true)
       }
     }
+
+    // The status item spacing replaces tray padding while it is set.
+    let syncTrayPaddingRow = () =>
+      this._builder
+        .get_object('tray_padding_row')
+        .set_visible(this._settings.get_int('status-icon-padding') < 0)
+    this._settings.connect('changed::status-icon-padding', syncTrayPaddingRow)
+    syncTrayPaddingRow()
 
     maybeSetPanelLengthScaleValueChange(
       PanelSettings.getPanelLength(this._settings, this._currentMonitorIndex),
@@ -3848,7 +3926,7 @@ const Preferences = class {
         (this._metadata.commit ? ' (' + this._metadata.commit + ')' : ''),
     )
     versionLinkButton.set_uri(
-      `${this._metadata.url}/${this._metadata.commit ? `commit/${this._metadata.commit}` : `releases/tag/v${this._metadata.version}`}`,
+      `${this._metadata.url}/-/${this._metadata.commit ? `commit/${this._metadata.commit}` : `releases/v${this._metadata.version}`}`,
     )
 
     this._builder
@@ -3859,17 +3937,7 @@ const Preferences = class {
           'save',
           null,
           null,
-          (filename) => {
-            let file = Gio.file_new_for_path(filename)
-            let raw = file.replace(null, false, Gio.FileCreateFlags.NONE, null)
-            let out = Gio.BufferedOutputStream.new_sized(raw, 4096)
-
-            out.write_all(
-              GLib.spawn_command_line_sync('dconf dump ' + SCHEMA_PATH)[1],
-              null,
-            )
-            out.close(null)
-          },
+          (filename) => this._exportSettings(filename),
         )
       })
 
@@ -3881,29 +3949,7 @@ const Preferences = class {
           'open',
           null,
           null,
-          (filename) => {
-            if (filename && GLib.file_test(filename, GLib.FileTest.EXISTS)) {
-              let settingsFile = Gio.File.new_for_path(filename)
-              let [, , stdin, stdout, stderr] = GLib.spawn_async_with_pipes(
-                null,
-                ['dconf', 'load', SCHEMA_PATH],
-                null,
-                GLib.SpawnFlags.SEARCH_PATH | GLib.SpawnFlags.DO_NOT_REAP_CHILD,
-                null,
-              )
-
-              stdin = new GioUnix.OutputStream({ fd: stdin, close_fd: true })
-              GLib.close(stdout)
-              GLib.close(stderr)
-
-              stdin.splice(
-                settingsFile.read(null),
-                Gio.OutputStreamSpliceFlags.CLOSE_SOURCE |
-                  Gio.OutputStreamSpliceFlags.CLOSE_TARGET,
-                null,
-              )
-            }
-          },
+          (filename) => this._importSettings(filename),
         )
       })
 
@@ -3927,6 +3973,140 @@ const Preferences = class {
     }
   }
 
+  async _exportSettings(filename) {
+    try {
+      let contents = await this._runDconf('dump')
+      let out = Gio.File.new_for_path(filename).replace(
+        null,
+        false,
+        Gio.FileCreateFlags.NONE,
+        null,
+      )
+
+      // replace_contents() refuses the empty output of unchanged settings
+      out.write_all(contents, null)
+      out.close(null)
+    } catch (e) {
+      this._reportError(_('Export settings'), e)
+    }
+  }
+
+  async _importSettings(filename) {
+    try {
+      // what is confirmed is what is loaded, also when the file changes meanwhile
+      let [, contents] = Gio.File.new_for_path(filename).load_contents(null)
+      let entries = getEntriesInSettingsFile(contents)
+
+      if (!entries.length || (await this._confirmEntries(entries)))
+        await this._runDconf('load', contents)
+    } catch (e) {
+      this._reportError(_('Import settings'), e)
+    }
+  }
+
+  /** Runs dconf for the settings of this extension and returns its output. */
+  _runDconf(command, input = null) {
+    return new Promise((resolve, reject) => {
+      let flags =
+        Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE
+
+      if (input) flags |= Gio.SubprocessFlags.STDIN_PIPE
+
+      let process = Gio.Subprocess.new(['dconf', command, SCHEMA_PATH], flags)
+
+      process.communicate_async(
+        input && new GLib.Bytes(input),
+        null,
+        (self, result) => {
+          try {
+            let [, stdout, stderr] = process.communicate_finish(result)
+
+            if (!process.get_successful())
+              throw new Error(
+                new TextDecoder().decode(stderr.toArray()).trim() ||
+                  `dconf ${command}`,
+              )
+
+            resolve(stdout.toArray())
+          } catch (e) {
+            reject(e)
+          }
+        },
+      )
+    })
+  }
+
+  /**
+   * Shows the commands of the menu entries in a settings file. A file from
+   * someone else can hide a command behind a familiar title.
+   */
+  _confirmEntries(entries) {
+    return new Promise((resolve) => {
+      let dialog = new Gtk.MessageDialog({
+        text: _('Import settings'),
+        // the number tells about commands further down in the list
+        secondary_text: ngettext(
+          'This file has %d menu entry that runs a command. Import it only if you trust it.',
+          'This file has %d menu entries that run a command. Import it only if you trust them all.',
+          entries.length,
+        ).format(entries.length),
+        message_type: Gtk.MessageType.WARNING,
+        transient_for: this.notebook.get_root(),
+        modal: true,
+      })
+      let list = new Gtk.ListBox({
+        selection_mode: Gtk.SelectionMode.NONE,
+        css_classes: ['boxed-list'],
+      })
+      // line breaks and characters that are invisible or reverse the text are
+      // shown by their number
+      let visible = (text) =>
+        text.replace(
+          /[\p{C}\p{Zl}\p{Zp}]/gu,
+          (character) => `\\u{${character.codePointAt(0).toString(16)}}`,
+        )
+
+      entries.forEach(({ title, cmd }) =>
+        list.append(
+          new Adw.ActionRow({
+            title: visible(cmd),
+            subtitle: visible(title),
+            use_markup: false,
+          }),
+        ),
+      )
+
+      dialog.add_button(_('Cancel'), Gtk.ResponseType.CANCEL)
+      dialog.add_button(_('Import'), Gtk.ResponseType.ACCEPT)
+      dialog.set_default_response(Gtk.ResponseType.CANCEL)
+      dialog.get_message_area().append(
+        new Gtk.ScrolledWindow({
+          hscrollbar_policy: Gtk.PolicyType.NEVER,
+          max_content_height: 300,
+          propagate_natural_height: true,
+          child: list,
+        }),
+      )
+      dialog.connect('response', (self, response) => {
+        dialog.destroy()
+        resolve(response == Gtk.ResponseType.ACCEPT)
+      })
+      dialog.show()
+    })
+  }
+
+  _reportError(action, error) {
+    console.log(`Dash to Panel - ${action}: ${error.message}`)
+
+    this.notebook.add_toast(
+      new Adw.Toast({
+        title: `${action}: ${error.message}`,
+        use_markup: false,
+        timeout: 0,
+      }),
+    )
+  }
+
   _showFileDialog(title, action, initialFile, filters, acceptHandler) {
     let fileDialog = new Gtk.FileDialog({
       title,
@@ -3936,14 +4116,17 @@ const Preferences = class {
 
     if (filters) fileDialog.set_filters(filters)
 
-    fileDialog[action](this.notebook.get_root(), null, async (self, result) => {
-      try {
-        const file = self[`${action}_finish`](result)
+    fileDialog[action](this.notebook.get_root(), null, (self, result) => {
+      let file
 
-        if (file) acceptHandler.call(this, file.get_path())
+      try {
+        file = self[`${action}_finish`](result)
       } catch {
         // user closed without selecting a file
+        return
       }
+
+      if (file) acceptHandler.call(this, file.get_path())
     })
   }
 }

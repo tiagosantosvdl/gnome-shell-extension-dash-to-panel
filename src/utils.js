@@ -1,3 +1,4 @@
+// Modified by Tiago Santos since 2026-12-16 (see NOTICE).
 /*
  * This file is part of the Dash-To-Panel extension for Gnome 3
  *
@@ -95,7 +96,30 @@ export const BasicHandler = class {
   }
 }
 
-// Manage global signals
+// GSettings emits 'changed' for every key of a schema when the dconf database
+// is rebuilt (dconf update), also for keys whose value stayed the same. Returns
+// a 'changed::<key>' handler that runs callback only when the value differs
+// from the one seen at the previous call (at first, from the current one).
+export const skipUnchanged = function (settings, key, callback) {
+  // reading a key that is not in the schema aborts the shell
+  if (!settings.settings_schema.has_key(key)) return callback
+
+  let value = settings.get_value(key)
+
+  return (...args) => {
+    let newValue = settings.get_value(key)
+
+    if (newValue.equal(value)) return
+
+    value = newValue
+
+    return callback(...args)
+  }
+}
+
+const SETTING_CHANGED = 'changed::'
+
+// Manage global signals. Handlers of a Gio.Settings key skip unchanged values.
 export const GlobalSignalsHandler = class extends BasicHandler {
   _create(item) {
     let handlers = []
@@ -106,6 +130,14 @@ export const GlobalSignalsHandler = class extends BasicHandler {
       let object = item[0]
       let event = item[1][i]
       let callback = item[2]
+
+      if (object instanceof Gio.Settings && event.startsWith(SETTING_CHANGED))
+        callback = skipUnchanged(
+          object,
+          event.substring(SETTING_CHANGED.length),
+          callback,
+        )
+
       try {
         let id = object.connect(event, callback)
 
@@ -154,6 +186,10 @@ export const TimeoutsHandler = class extends BasicHandler {
     let name = item[0]
     let delay = item[1]
     let timeoutHandler = item[2]
+    // a name is stored once, its timeout is replaced each time
+    let isStored = Object.values(this._storage).some((items) =>
+      items.some(([storedName]) => storedName == name),
+    )
 
     this._remove(item)
 
@@ -164,7 +200,7 @@ export const TimeoutsHandler = class extends BasicHandler {
       return GLib.SOURCE_REMOVE
     })
 
-    return [[name]]
+    return isStored ? [] : [[name]]
   }
 
   remove(name) {
@@ -584,7 +620,8 @@ export const notify = function (
  * This is a copy of the same function in utils.js, but also adjust horizontal scrolling
  * and perform few further cheks on the current value to avoid changing the values when
  * it would be clamp to the current one in any case.
- * Return the amount of shift applied
+ * Return the amount of shift applied, which is none for an actor that has left
+ * the scroll view
  */
 export const ensureActorVisibleInScrollView = function (
   scrollView,
@@ -610,7 +647,7 @@ export const ensureActorVisibleInScrollView = function (
 
   let parent = actor.get_parent()
   while (parent != scrollView) {
-    if (!parent) throw new Error('actor not in scroll view')
+    if (!parent) return [0, 0]
 
     let box = parent.get_allocation_box()
     y1 += box.y1

@@ -1,3 +1,4 @@
+// Modified by Tiago Santos since 2026-12-15 (see NOTICE).
 /*
  * This file is part of the Dash-To-Panel extension for Gnome 3
  *
@@ -799,12 +800,14 @@ export const Taskbar = class extends EventEmitter {
         this._timeoutsHandler.add([
           T1,
           100,
-          () =>
-            Utils.ensureActorVisibleInScrollView(
-              this._scrollView,
-              appIcon,
-              this._scrollView._dtpFadeSize,
-            ),
+          () => {
+            if (!appIcon._destroyed)
+              Utils.ensureActorVisibleInScrollView(
+                this._scrollView,
+                appIcon,
+                this._scrollView._dtpFadeSize,
+              )
+          },
         ])
 
         if (!appIcon.isDragged && iconAnimationSettings.type == 'SIMPLE')
@@ -926,6 +929,9 @@ export const Taskbar = class extends EventEmitter {
           T2,
           timeout,
           () => {
+            // the icon was removed in the meantime
+            if (syncHandler?._destroyed) return
+
             this._labelShowing = true
             item.showLabel()
           },
@@ -1562,6 +1568,9 @@ export const TaskbarItemContainer = GObject.registerClass(
     _init() {
       super._init()
       this.x_expand = this.y_expand = false
+      // resetAppIcons() and the first redisplay destroy items without animateOutAndDestroy();
+      // a raised clone would outlive its item and keep its taskbarBox handler.
+      this.connect('destroy', () => this._raisedClone?.destroy())
     }
 
     vfunc_allocate(box) {
@@ -1681,7 +1690,7 @@ export const TaskbarItemContainer = GObject.registerClass(
     // If level is zero, the clone is dropped and destroyed.
     raise(level) {
       if (this._raisedClone) Utils.stopAnimations(this._raisedClone)
-      else if (level) this._createRaisedClone()
+      else if (level && !this.animatingOut) this._createRaisedClone()
       else return
 
       let panelPosition = this._dtpPanel.geom.position

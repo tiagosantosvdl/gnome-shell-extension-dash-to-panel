@@ -1,3 +1,4 @@
+// Modified by Tiago Santos since 2026-12-22 (see NOTICE).
 /*
  * This file is part of the Dash-To-Panel extension for Gnome 3
  *
@@ -16,6 +17,8 @@
  */
 
 import Gio from 'gi://Gio'
+import GLib from 'gi://GLib'
+import Shell from 'gi://Shell'
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js'
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js'
@@ -27,6 +30,8 @@ import * as Utils from './utils.js'
 const knownIdMappings = {
   'org.gnome.Evolution': [/^org\.gnome\.[eE]volution([.-].+)?$/g],
 }
+
+const INTEGER_TYPES = ['y', 'n', 'q', 'i', 'u', 'x', 't']
 
 export const NotificationsMonitor = class extends EventEmitter {
   constructor() {
@@ -77,10 +82,10 @@ export const NotificationsMonitor = class extends EventEmitter {
     this._signalsHandler.destroy()
   }
 
-  _updateState(appId, state, ignoreMapping) {
+  _getDesktopId(appId, ignoreMapping) {
     // depending of the notification source, some app id end
     // with ".desktop" and some don't ¯\_(ツ)_/¯
-    appId = appId.replace('.desktop', '')
+    appId = appId.replace(/\.desktop$/, '')
 
     // some app have different source app id, deamon and such,
     // but it maps to a desktop app so match those here
@@ -90,7 +95,11 @@ export const NotificationsMonitor = class extends EventEmitter {
           knownIdMappings[k].some((regex) => appId.match(regex)),
         ) || appId
 
-    appId = `${appId}.desktop`
+    return `${appId}.desktop`
+  }
+
+  _updateState(appId, state, ignoreMapping) {
+    appId = this._getDesktopId(appId, ignoreMapping)
     this._state[appId] = this._state[appId] || this._getDefaultState()
 
     if (this._mergeState(appId, state)) this.emit(`update-${appId}`)
@@ -153,15 +162,32 @@ export const NotificationsMonitor = class extends EventEmitter {
   }
 
   _handleLauncherUpdate(senderName, parameters) {
-    if (!senderName || !parameters) return
+    // Any program in the session can send this signal: read only the properties
+    // that are used, with the type they have in the protocol, and only for
+    // installed apps.
+    // https://wiki.ubuntu.com/Unity/LauncherAPI#Low_level_DBus_API:_com.canonical.Unity.LauncherEntry
+    if (!senderName || parameters?.get_type_string() != '(sa{sv})') return
 
-    let [appUri, properties] = parameters.deep_unpack()
-    let appId = appUri.replace(/(^\w+:|^)\/\//, '')
+    let appId = parameters
+      .get_child_value(0)
+      .unpack()
+      .replace(/(^\w+:|^)\/\//, '')
+
+    if (!Shell.AppSystem.get_default().lookup_app(this._getDesktopId(appId)))
+      return
+
+    let properties = parameters.get_child_value(1)
+    let count = properties.lookup_value('count', null)
     let updates = {}
 
-    // https://wiki.ubuntu.com/Unity/LauncherAPI#Low_level_DBus_API:_com.canonical.Unity.LauncherEntry
-    for (let property in properties)
-      updates[property] = properties[property].unpack()
+    if (INTEGER_TYPES.includes(count?.get_type_string()))
+      updates.count = Math.max(0, count.unpack())
+
+    for (let property of ['count-visible', 'urgent']) {
+      let value = properties.lookup_value(property, new GLib.VariantType('b'))
+
+      if (value) updates[property] = value.unpack()
+    }
 
     this._updateState(appId, updates)
   }

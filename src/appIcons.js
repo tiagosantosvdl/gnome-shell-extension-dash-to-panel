@@ -1,3 +1,4 @@
+// Modified by Tiago Santos since 2026-12-16 (see NOTICE).
 /*
  * This file is part of the Dash-To-Panel extension for Gnome 3
  *
@@ -32,7 +33,6 @@ import St from 'gi://St'
 
 import * as AppDisplay from 'resource:///org/gnome/shell/ui/appDisplay.js'
 import * as AppMenu from 'resource:///org/gnome/shell/ui/appMenu.js'
-import * as Config from 'resource:///org/gnome/shell/misc/config.js'
 import * as Dash from 'resource:///org/gnome/shell/ui/dash.js'
 import * as DND from 'resource:///org/gnome/shell/ui/dnd.js'
 import * as Main from 'resource:///org/gnome/shell/ui/main.js'
@@ -41,6 +41,7 @@ import * as Util from 'resource:///org/gnome/shell/misc/util.js'
 import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js'
 import { EventEmitter } from 'resource:///org/gnome/shell/misc/signals.js'
 
+import { parseEntries } from './contextMenu.js'
 import { Hold } from './intellihide.js'
 import * as Utils from './utils.js'
 import * as Taskbar from './taskbar.js'
@@ -448,6 +449,10 @@ export const TaskbarAppIcon = GObject.registerClass(
     _onDestroy() {
       super._onDestroy()
 
+      // The icon stays on the stage until the end of its destruction, so
+      // updateIcon() could still schedule an idle after this handler.
+      this._destroyed = true
+
       if (this._updateIconIdleId) {
         GLib.source_remove(this._updateIconIdleId)
         this._updateIconIdleId = 0
@@ -456,7 +461,8 @@ export const TaskbarAppIcon = GObject.registerClass(
       this._timeoutsHandler.destroy()
       this._signalsHandler.destroy()
 
-      this._previewMenu.close(true)
+      this._menu?.destroy()
+      this._previewMenu.closeFor(this)
     }
 
     onWindowsChanged() {
@@ -483,7 +489,8 @@ export const TaskbarAppIcon = GObject.registerClass(
       // and position are random values, which might exceeds the integer range
       // resulting in an error when assigned to the a rect. This is a more like
       // a workaround to prevent flooding the system with errors.
-      if (this.get_stage() == null || this._updateIconIdleId) return
+      if (this._destroyed || this.get_stage() == null || this._updateIconIdleId)
+        return
 
       this._updateIconIdleId = GLib.idle_add(GLib.PRIORITY_LOW, () => {
         let rect = new Mtk.Rectangle()
@@ -897,8 +904,9 @@ export const TaskbarAppIcon = GObject.registerClass(
               else this._previewMenu.close(true)
             },
           ],
-          [Main.overview, 'hiding', () => this._menu.close()],
+          [Main.overview, 'hiding', () => this._menu?.close()],
         )
+        this._menu.actor.connect('destroy', () => (this._menu = null))
 
         // We want to keep the item hovered while the menu is up
         this._menu.blockSourceEvents = true
@@ -1291,11 +1299,6 @@ export const TaskbarAppIcon = GObject.registerClass(
         this._launchNewInstance()
       }
 
-      let args = ['grab-op-begin', null, null]
-
-      if (Config.PACKAGE_VERSION >= '51') args.push(null)
-
-      global.display.emit.apply(global.display, args)
       Main.overview.hide()
     }
 
@@ -1725,7 +1728,7 @@ export const TaskbarAppIcon = GObject.registerClass(
         if (this._nWindows == 1 || this.window) {
           this.window
             ? Main.activateWindow(this.window)
-            : activateFirstWindow(this.app, this.monitor)
+            : activateFirstWindow(this.app, this.dtpPanel.monitor)
         } else
           this.dtpPanel.panelManager.showFocusedAppInOverview(this.app, true)
 
@@ -2198,14 +2201,18 @@ export const ShowAppsIconWrapper = class extends EventEmitter {
         this.realShowAppsIcon,
         this.realShowAppsIcon._dtpPanel,
       )
-      this._menu.connect('open-state-changed', (menu, isPoppedUp) => {
-        if (!isPoppedUp) this._onMenuPoppedDown()
-      })
+      this._menuStateId = this._menu.connect(
+        'open-state-changed',
+        (menu, isPoppedUp) => {
+          if (!isPoppedUp) this._onMenuPoppedDown()
+        },
+      )
       let id = Main.overview.connect('hiding', () => {
         this._menu.close()
       })
       this._menu.actor.connect('destroy', () => {
         Main.overview.disconnect(id)
+        this._menu = null
       })
 
       // We want to keep the item hovered while the menu is up
@@ -2244,6 +2251,16 @@ export const ShowAppsIconWrapper = class extends EventEmitter {
     SETTINGS.disconnect(this._changedShowAppsIconId)
     SETTINGS.disconnect(this._changedAppIconSidePaddingId)
     SETTINGS.disconnect(this._changedAppIconPaddingId)
+
+    this._removeMenuTimeout()
+
+    if (this._menu) {
+      // the taskbar is already gone
+      this._menu.disconnect(this._menuStateId)
+      // the menu is connected to the actor that it was created with
+      this._menu.sourceActor = this.realShowAppsIcon
+      this._menu.destroy()
+    }
 
     this.realShowAppsIcon.destroy()
   }
@@ -2300,7 +2317,9 @@ export const MyShowAppsIconMenu = class extends PopupMenu.PopupMenu {
       this._appendSeparator()
     }
 
-    JSON.parse(SETTINGS.get_string('context-menu-entries')).forEach((e) => {
+    let entries = parseEntries(SETTINGS.get_string('context-menu-entries'))
+
+    entries.forEach((e) => {
       if (e.cmd == 'TERMINALSETTINGS')
         e.cmd = TERMINALSETTINGS.get_string('exec')
 

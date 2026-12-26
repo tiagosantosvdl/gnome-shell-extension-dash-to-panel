@@ -1,3 +1,4 @@
+// Modified by Tiago Santos since 2026-12-22 (see NOTICE).
 /*
  * This file is part of the Dash-To-Panel extension for Gnome 3
  *
@@ -68,6 +69,7 @@ export const PreviewMenu = GObject.registerClass(
       let geom = panel.geom
       this.panel = panel
       this.currentAppIcon = null
+      this._requestedAppIcon = null
       this._focusedPreview = null
       this._peekedWindow = null
       this._displayWorkspaces = false
@@ -173,7 +175,15 @@ export const PreviewMenu = GObject.registerClass(
       }
 
       this._endOpenCloseTimeouts()
-      this._timeoutsHandler.add([T1, timeout, () => this.open(appIcon)])
+      this._requestedAppIcon = appIcon
+      this._timeoutsHandler.add([
+        T1,
+        timeout,
+        () => {
+          this._requestedAppIcon = null
+          this.open(appIcon)
+        },
+      ])
     }
 
     requestClose() {
@@ -225,6 +235,12 @@ export const PreviewMenu = GObject.registerClass(
 
       this._setReactive(false)
       this.currentAppIcon = null
+    }
+
+    // an icon is being destroyed: previews of the other icons stay open
+    closeFor(appIcon) {
+      if (appIcon == this.currentAppIcon || appIcon == this._requestedAppIcon)
+        this.close(true)
     }
 
     update(appIcon, windows) {
@@ -452,6 +468,7 @@ export const PreviewMenu = GObject.registerClass(
     }
 
     _endOpenCloseTimeouts() {
+      this._requestedAppIcon = null
       this._timeoutsHandler.remove(T1)
       this._timeoutsHandler.remove(T2)
       this._timeoutsHandler.remove(T4)

@@ -1,3 +1,4 @@
+// Modified by Tiago Santos since 2026-10-10 (see NOTICE).
 /*
  * This file is part of the Dash-To-Panel extension for Gnome 3
  *
@@ -27,6 +28,7 @@
  * Some code was also adapted from the upstream Gnome Shell source code.
  */
 
+import { updateDisplayUnredirect } from './intellihide.js'
 import * as Overview from './overview.js'
 import * as Panel from './panel.js'
 import * as PanelSettings from './panelSettings.js'
@@ -55,6 +57,10 @@ import {
   SecondaryMonitorDisplay,
   WorkspacesView,
 } from 'resource:///org/gnome/shell/ui/workspacesView.js'
+
+// an urgent icon dances for half a second, every three seconds (in ms)
+const DANCE_DURATION = 500
+const DANCE_PAUSE = 2500
 
 export const PanelManager = class {
   constructor() {
@@ -117,7 +123,12 @@ export const PanelManager = class {
     if (Main.panel._clickGesture && !keepGsTopPanel)
       Main.panel._clickGesture.set_enabled(false)
 
-    if (reset) return
+    if (reset) {
+      // the new panels are visible at first, or stay visible
+      updateDisplayUnredirect(this.allPanels)
+
+      return
+    }
 
     this.notificationsMonitor = new NotificationsMonitor()
 
@@ -135,9 +146,8 @@ export const PanelManager = class {
     Main.layoutManager._updatePanelBarrier()
 
     this._oldUpdateHotCorners = Main.layoutManager._updateHotCorners
-    Main.layoutManager._updateHotCorners = newUpdateHotCorners.bind(
-      Main.layoutManager,
-    )
+    Main.layoutManager._updateHotCorners = () =>
+      newUpdateHotCorners.call(Main.layoutManager, this.gsTopPanelHeight)
     Main.layoutManager._updateHotCorners()
 
     this._forceHotCornerId = SETTINGS.connect(
@@ -234,7 +244,7 @@ export const PanelManager = class {
     this._signalsHandler.add(
       [
         SETTINGS,
-        'changed::global-border-radius',
+        ['changed::global-border-radius', 'changed::tray-border-radius'],
         () => DTP_EXTENSION.resetGlobalStyles(),
       ],
       [
@@ -270,7 +280,10 @@ export const PanelManager = class {
         SETTINGS,
         'changed::panel-sizes',
         () => {
-          GLib.idle_add(GLib.PRIORITY_LOW, () => {
+          if (this._marginsIdleId) return
+
+          this._marginsIdleId = GLib.idle_add(GLib.PRIORITY_LOW, () => {
+            this._marginsIdleId = 0
             this._setDesktopIconsMargins()
             return GLib.SOURCE_REMOVE
           })
@@ -284,6 +297,10 @@ export const PanelManager = class {
             await PanelSettings.setMonitorsInfo(SETTINGS).catch((e) =>
               console.log(e),
             )
+
+            // disabled during the wait
+            if (this._disabled) return
+
             this._reset()
           }
         },
@@ -383,9 +400,18 @@ export const PanelManager = class {
 
     if (reset) return
 
+    this._disabled = true
+
+    if (this._marginsIdleId) {
+      GLib.Source.remove(this._marginsIdleId)
+      this._marginsIdleId = 0
+    }
+
     this._injectionManager.clear()
 
     this._setKeyBindings(false)
+
+    this._restoreOverviewWindows?.()
 
     this.notificationsMonitor.destroy()
 
@@ -509,7 +535,7 @@ export const PanelManager = class {
     this.focusedApp = app
 
     if (!this._signalsHandler.hasLabel('overview-spread')) {
-      let hasWorkspaces = Main.sessionMode.hasWorkspaces
+      let { currentMode, hasWorkspaces } = Main.sessionMode
       let maybeDisableWorkspacesClick = () => {
         if (!isolateWorkspaces)
           Utils.getOverviewWorkspaces().forEach(
@@ -541,6 +567,20 @@ export const PanelManager = class {
         ? Utils.getCurrentWorkspace()
         : null
 
+      this._restoreOverviewWindows = () => {
+        this._restoreOverviewWindows = null
+        this.focusedApp = null
+        this.focusedWorkspace = null
+        this._signalsHandler.removeWithLabel('overview-spread')
+
+        // another session mode, such as the lock screen, has set its own value
+        if (Main.sessionMode.currentMode == currentMode)
+          Main.sessionMode.hasWorkspaces = hasWorkspaces
+
+        Workspace.prototype._isMyWindow = Workspace.prototype._oldIsMyWindow
+        delete Workspace.prototype._oldIsMyWindow
+      }
+
       this._signalsHandler.addWithLabel(
         'overview-spread',
         [Main.overview, 'showing', maybeDisableWorkspacesClick],
@@ -548,6 +588,10 @@ export const PanelManager = class {
           Main.overview,
           'hidden',
           () => {
+            let focusedApp = this.focusedApp
+
+            this._restoreOverviewWindows()
+
             Utils.getCurrentWorkspace()
               .list_windows()
               .forEach((w) => {
@@ -555,10 +599,11 @@ export const PanelManager = class {
                   !w.minimized &&
                   !w.customJS_ding &&
                   global.display.focus_window != w &&
-                  tracker.get_window_app(w) != this.focusedApp
+                  tracker.get_window_app(w) != focusedApp
                 ) {
                   let window = w.get_compositor_private()
 
+                  if (!window) return
                   ;(window.get_first_child() || window).opacity = 0
 
                   Utils.animateWindowOpacity(window, {
@@ -568,15 +613,6 @@ export const PanelManager = class {
                   })
                 }
               })
-
-            this.focusedApp = null
-            this.focusedWorkspace = null
-            this._signalsHandler.removeWithLabel('overview-spread')
-
-            Main.sessionMode.hasWorkspaces = hasWorkspaces
-
-            Workspace.prototype._isMyWindow = Workspace.prototype._oldIsMyWindow
-            delete Workspace.prototype._oldIsMyWindow
           },
         ],
       )
@@ -763,10 +799,14 @@ export const PanelManager = class {
         global.dashToPanel.panels,
         (p) => p.monitor == monitor,
       )
-      let excess = alloc.natural_size + panel.outerSize + 10 - monitor.height // 10 is arbitrary
 
-      if (excess > 0) {
-        alloc.natural_size -= excess
+      if (panel) {
+        let panelHeight = panel.geom.vertical ? 0 : panel.geom.outerSize
+        let excess = alloc.natural_size + panelHeight + 10 - monitor.height // 10 is arbitrary
+
+        if (excess > 0) {
+          alloc.natural_size -= excess
+        }
       }
     }
 
@@ -831,10 +871,7 @@ export const IconAnimator = class {
     this._animations = {
       dance: [],
     }
-    this._timeline = new Clutter.Timeline({
-      duration: 3000,
-      repeat_count: -1,
-    })
+    this._timeline = new Clutter.Timeline({ duration: DANCE_DURATION })
 
     /* Just use the construction property when no need to support 3.36 */
     if (this._timeline.set_actor) this._timeline.set_actor(actor)
@@ -842,12 +879,19 @@ export const IconAnimator = class {
     this._timeline.connect('new-frame', () => {
       const progress = this._timeline.get_progress()
       const danceRotation =
-        progress < 1 / 6 ? 15 * Math.sin(progress * 24 * Math.PI) : 0
+        progress < 1 ? 15 * Math.sin(progress * 4 * Math.PI) : 0
       const dancers = this._animations.dance
       for (let i = 0, iMax = dancers.length; i < iMax; i++) {
         dancers[i].target.rotation_angle_z = danceRotation
       }
     })
+    this._timeline.connect('completed', () => this._startTimeline(DANCE_PAUSE))
+  }
+
+  // Unlike a timeline that is running, a delay does not wake up every frame.
+  _startTimeline(delay = 0) {
+    this._timeline.delay = delay
+    this._timeline.start()
   }
 
   destroy() {
@@ -872,7 +916,7 @@ export const IconAnimator = class {
 
   start() {
     if (!this._started && this._count > 0) {
-      this._timeline.start()
+      this._startTimeline()
     }
     this._started = true
   }
@@ -902,7 +946,7 @@ export const IconAnimator = class {
       targetDestroyId: targetDestroyId,
     })
     if (this._started && this._count === 0) {
-      this._timeline.start()
+      this._startTimeline()
     }
     this._count++
   }
@@ -927,7 +971,7 @@ export const IconAnimator = class {
   }
 }
 
-function newUpdateHotCorners() {
+function newUpdateHotCorners(maxBarrierSize) {
   // destroy old hot corners
   this.hotCorners.forEach(function (corner) {
     if (corner) corner.destroy()
@@ -1006,11 +1050,9 @@ function newUpdateHotCorners() {
       corner.setBarrierSize = (size) =>
         Object.getPrototypeOf(corner).setBarrierSize.call(
           corner,
-          Math.min(size, panel.geom.gsTopPanelHeight),
+          Math.min(size, maxBarrierSize),
         )
-      corner.setBarrierSize(
-        panel ? panel.geom.innerSize : panel.geom.gsTopPanelHeight,
-      )
+      corner.setBarrierSize(panel ? panel.geom.innerSize : maxBarrierSize)
       this.hotCorners.push(corner)
     } else {
       this.hotCorners.push(null)
@@ -1113,14 +1155,12 @@ function _newLookingGlassResize() {
     global.dashToPanel.panels,
     (p) => p.monitor == Main.layoutManager.primaryMonitor,
   )
+  let keepGsTopPanel = SETTINGS.get_boolean('stockgs-keep-top-panel')
+  let gsTopPanelHeight = keepGsTopPanel ? Main.layoutManager.panelBox.height : 0
   let topOffset =
-    primaryMonitorPanel.geom.position == St.Side.TOP
-      ? primaryMonitorPanel.geom.outerSize +
-        (SETTINGS.get_boolean('stockgs-keep-top-panel')
-          ? Main.layoutManager.panelBox.height
-          : 0) +
-        8
-      : primaryMonitorPanel.geom.gsTopPanelHeight
+    primaryMonitorPanel?.geom.position == St.Side.TOP
+      ? primaryMonitorPanel.geom.outerSize + gsTopPanelHeight + 8
+      : gsTopPanelHeight
 
   this._oldResize()
 

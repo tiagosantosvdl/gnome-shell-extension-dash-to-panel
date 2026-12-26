@@ -1,4 +1,5 @@
 <?xml version='1.0' encoding='UTF-8'?>
+<!-- Modified by Tiago Santos since 2026-11-25 (see NOTICE). -->
 <!-- Created with Cambalache 0.94.1 -->
 <interface>
   <requires lib="gtk" version="4.0"/>
@@ -77,7 +78,7 @@
       <object class="AdwPreferencesGroup" id="finetune_group_padding">
         <property name="title" translatable="yes">Padding</property>
         <child>
-          <object class="AdwActionRow">
+          <object class="AdwActionRow" id="tray_padding_row">
             <property name="subtitle" translatable="yes">(-1 = theme default)</property>
             <property name="title" translatable="yes">Tray Item Padding</property>
             <child>
@@ -94,8 +95,8 @@
         </child>
         <child>
           <object class="AdwActionRow">
-            <property name="subtitle" translatable="yes">(-1 = theme default)</property>
-            <property name="title" translatable="yes">Status Icon Padding</property>
+            <property name="subtitle" translatable="yes">Gap between tray items and buttons; an icon and its readout are half as far apart. Replaces tray item padding (-1 = theme default)</property>
+            <property name="title" translatable="yes">Status Item Spacing</property>
             <child>
               <object class="GtkScale" id="statusicon_padding_scale">
                 <property name="adjustment">statusicon_padding_adjustment</property>

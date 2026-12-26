@@ -1,3 +1,4 @@
+// Modified by Tiago Santos since 2026-10-09 (see NOTICE).
 /*
  * This file is part of the Dash-To-Panel extension for Gnome 3
  *
@@ -68,12 +69,17 @@ export function clearCache(setting) {
   cache = {}
 }
 
-/** Return object representing a settings value that is stored as JSON. */
+/**
+ * Return object representing a settings value that is stored as JSON, or
+ * undefined when the value is malformed.
+ */
 export function getSettingsJson(settings, setting) {
   try {
     if (useCache && cache[setting]) return cache[setting]
 
     let res = JSON.parse(settings.get_string(setting))
+
+    if (!res || typeof res != 'object') throw new Error(`invalid ${setting}`)
 
     cache[setting] = res
 
@@ -93,31 +99,74 @@ export function setSettingsJson(settings, setting, value) {
   }
 }
 
+function getSettingForKeys(settings, keys) {
+  for (let key of keys) {
+    if (
+      key !== undefined &&
+      key !== null &&
+      Object.prototype.hasOwnProperty.call(settings, key)
+    )
+      return settings[key]
+  }
+}
+
+function getMonitorSettingDefault(settings, settingName) {
+  let defaultSetting = settings.get_string(`${settingName}-default`)
+
+  if (!defaultSetting) return
+
+  try {
+    return JSON.parse(defaultSetting)
+  } catch (e) {
+    console.log(
+      `Error parsing default monitor setting ${settingName}: ${e.message}`,
+    )
+  }
+}
+
+export function setMonitorSettingDefault(settings, settingName, value) {
+  try {
+    settings.set_string(`${settingName}-default`, JSON.stringify(value))
+  } catch (e) {
+    console.log(
+      `Error serializing default monitor setting ${settingName}: ${e.message}`,
+    )
+  }
+}
+
 // Previously, the monitor index was used as an id to persist per monitor
 // settings. Since these indexes are unreliable AF, switch to use the monitor
 // serial as its id while keeping it backward compatible.
 function getMonitorSetting(settings, settingName, monitorIndex, fallback) {
   let monitorId = monitorIndexToId[monitorIndex]
+  let currentMonitorId = availableMonitors[monitorIndex]?.id
+  let monitorSettings = getSettingsJson(settings, settingName) || {}
+  let monitorSetting = getSettingForKeys(monitorSettings, [
+    monitorId,
+    monitorIndex,
+    currentMonitorId,
+  ])
 
-  settings = getSettingsJson(settings, settingName)
+  if (monitorSetting !== undefined) return monitorSetting
 
-  return (
-    settings[monitorId] ||
-    settings[monitorIndex] ||
-    settings[availableMonitors[monitorIndex]?.id] ||
-    fallback
-  )
+  monitorSetting = getMonitorSettingDefault(settings, settingName)
+
+  return monitorSetting !== undefined ? monitorSetting : fallback
 }
 
-function setMonitorSetting(settings, settingName, monitorIndex, value) {
-  let monitorId = monitorIndexToId[monitorIndex]
-  let usedId = monitorId || monitorIndex
+// The setters below accept one monitor index, or an array of them to set the
+// value for all these monitors in one write. Each write can rebuild all panels.
+function setMonitorSetting(settings, settingName, monitorIndexes, value) {
+  let currentSettings = getSettingsJson(settings, settingName) || {}
 
-  let currentSettings = getSettingsJson(settings, settingName)
+  ;[].concat(monitorIndexes).forEach((monitorIndex) => {
+    let monitorId = monitorIndexToId[monitorIndex]
 
-  if (monitorId) delete currentSettings[monitorIndex]
+    if (monitorId) delete currentSettings[monitorIndex]
 
-  currentSettings[usedId] = value
+    currentSettings[monitorId || monitorIndex] = value
+  })
+
   setSettingsJson(settings, settingName, currentSettings)
 }
 
@@ -132,13 +181,13 @@ export function getPanelSize(settings, monitorIndex) {
   )
 }
 
-export function setPanelSize(settings, monitorIndex, value) {
+export function setPanelSize(settings, monitorIndexes, value) {
   if (!(Number.isInteger(value) && value <= 128 && value >= 16)) {
     console.log('Not setting invalid panel size: ' + value)
     return
   }
 
-  setMonitorSetting(settings, 'panel-sizes', monitorIndex, value)
+  setMonitorSetting(settings, 'panel-sizes', monitorIndexes, value)
 }
 
 /**
@@ -149,7 +198,7 @@ export function getPanelLength(settings, monitorIndex) {
   return getMonitorSetting(settings, 'panel-lengths', monitorIndex, 100)
 }
 
-export function setPanelLength(settings, monitorIndex, value) {
+export function setPanelLength(settings, monitorIndexes, value) {
   if (
     !(Number.isInteger(value) && ((value <= 100 && value >= 20) || value == -1))
   ) {
@@ -157,7 +206,7 @@ export function setPanelLength(settings, monitorIndex, value) {
     return
   }
 
-  setMonitorSetting(settings, 'panel-lengths', monitorIndex, value)
+  setMonitorSetting(settings, 'panel-lengths', monitorIndexes, value)
 }
 
 /** Returns position of panel on a specific monitor. */
@@ -170,7 +219,7 @@ export function getPanelPosition(settings, monitorIndex) {
   )
 }
 
-export function setPanelPosition(settings, monitorIndex, value) {
+export function setPanelPosition(settings, monitorIndexes, value) {
   if (
     !(
       value === Pos.TOP ||
@@ -183,7 +232,7 @@ export function setPanelPosition(settings, monitorIndex, value) {
     return
   }
 
-  setMonitorSetting(settings, 'panel-positions', monitorIndex, value)
+  setMonitorSetting(settings, 'panel-positions', monitorIndexes, value)
 }
 
 /** Returns anchor location of panel on a specific monitor. */
@@ -191,26 +240,50 @@ export function getPanelAnchor(settings, monitorIndex) {
   return getMonitorSetting(settings, 'panel-anchors', monitorIndex, Pos.MIDDLE)
 }
 
-export function setPanelAnchor(settings, monitorIndex, value) {
+export function setPanelAnchor(settings, monitorIndexes, value) {
   if (!(value === Pos.START || value === Pos.MIDDLE || value === Pos.END)) {
     console.log('Not setting invalid panel anchor: ' + value)
     return
   }
 
-  setMonitorSetting(settings, 'panel-anchors', monitorIndex, value)
+  setMonitorSetting(settings, 'panel-anchors', monitorIndexes, value)
 }
 
 export function getPanelElementPositions(settings, monitorIndex) {
-  return getMonitorSetting(
+  let positions = getMonitorSetting(
     settings,
     'panel-element-positions',
     monitorIndex,
     Pos.defaults,
   )
+
+  // an imported or edited layout can hold something else than panel elements
+  positions = Array.isArray(positions)
+    ? positions.filter((pos) =>
+        Pos.defaults.some(({ element }) => element === pos?.element),
+      )
+    : []
+
+  if (!positions.length) positions = Pos.defaults
+
+  // Older saved layouts (including imported and new-monitor defaults) predate
+  // the independently positioned workspace selector. Preserve their ordering.
+  if (positions.some((pos) => pos.element === Pos.WORKSPACE_SELECTOR))
+    return positions
+
+  const updated = positions.map((pos) => ({ ...pos }))
+  const trayIndex = updated.findIndex((pos) => pos.element === Pos.RIGHT_BOX)
+  const selector = {
+    element: Pos.WORKSPACE_SELECTOR,
+    visible: true,
+    position: trayIndex >= 0 ? updated[trayIndex].position : Pos.STACKED_BR,
+  }
+  updated.splice(trayIndex >= 0 ? trayIndex : updated.length, 0, selector)
+  return updated
 }
 
-export function setPanelElementPositions(settings, monitorIndex, value) {
-  setMonitorSetting(settings, 'panel-element-positions', monitorIndex, value)
+export function setPanelElementPositions(settings, monitorIndexes, value) {
+  setMonitorSetting(settings, 'panel-element-positions', monitorIndexes, value)
 }
 
 export function getPrimaryIndex(dtpPrimaryId) {
@@ -231,6 +304,10 @@ export function setMonitorsInfo(settings) {
           if (e) return reject(`Error getting display state: ${e}`)
 
           let ids = {}
+
+          // the previous monitors may be unplugged
+          monitorIdToIndex = {}
+          monitorIndexToId = {}
 
           //https://gitlab.gnome.org/GNOME/mutter/-/blob/main/data/dbus-interfaces/org.gnome.Mutter.DisplayConfig.xml#L347
           displayInfo[2].forEach((logicalMonitor, i) => {
@@ -296,6 +373,9 @@ export function adjustMonitorSettings(settings) {
   let updateSettings = (settingName) => {
     let monitorSettings = getSettingsJson(settings, settingName)
     let updatedSettings = {}
+
+    // leave a malformed value as it is
+    if (!monitorSettings) return
 
     Object.keys(monitorSettings).forEach((key) => {
       let initialKey = key

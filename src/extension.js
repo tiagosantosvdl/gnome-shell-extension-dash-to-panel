@@ -1,3 +1,4 @@
+// Modified by Tiago Santos since 2026-10-10 (see NOTICE).
 /*
  * Dash-To-Panel extension for Gnome 3
  * Copyright 2016 Jason DeRose (jderose9) and Charles Gagnon (charlesg99)
@@ -24,10 +25,7 @@ import Shell from 'gi://Shell'
 import * as Config from 'resource:///org/gnome/shell/misc/config.js'
 import * as Main from 'resource:///org/gnome/shell/ui/main.js'
 import { EventEmitter } from 'resource:///org/gnome/shell/misc/signals.js'
-import {
-  Extension,
-  gettext as _,
-} from 'resource:///org/gnome/shell/extensions/extension.js'
+import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js'
 import * as PanelSettings from './panelSettings.js'
 
 import * as PanelManager from './panelManager.js'
@@ -39,6 +37,7 @@ const UBUNTU_DOCK_UUID = 'ubuntu-dock@ubuntu.com'
 let panelManager
 let startupCompleteHandler
 let ubuntuDockDelayId = 0
+let enableCount = 0
 
 export let DTP_EXTENSION = null
 export let SETTINGS = null
@@ -60,6 +59,8 @@ export default class DashToPanelExtension extends Extension {
   }
 
   async enable() {
+    let currentEnable = ++enableCount
+
     DTP_EXTENSION = this
     SETTINGS = this.getSettings('org.gnome.shell.extensions.dash-to-panel')
     DESKTOPSETTINGS = new Gio.Settings({
@@ -81,32 +82,14 @@ export default class DashToPanelExtension extends Extension {
     // reset to be safe
     SETTINGS.set_boolean('prefs-opened', false)
 
-    await PanelSettings.init(SETTINGS)
+    // without monitor ids, the settings are read by monitor index
+    await PanelSettings.init(SETTINGS).catch((e) => console.log(e))
+
+    // gnome-shell can disable the extension, and enable it again, during the wait
+    if (currentEnable != enableCount) return
 
     // To remove later, try to map settings using monitor indexes to monitor ids
     PanelSettings.adjustMonitorSettings(SETTINGS)
-
-    // if new version, display a notification linking to release notes
-    if (this.metadata.version != SETTINGS.get_int('extension-version')) {
-      Utils.notify(
-        _('Dash to Panel has been updated!'),
-        _('You are now running version') + ` ${this.metadata.version}.`,
-        'software-update-available-symbolic',
-        Gio.icon_new_for_string(
-          `${this.path}/img/dash-to-panel-logo-light.svg`,
-        ),
-        {
-          text: _(`See what's new`),
-          func: () =>
-            Gio.app_info_launch_default_for_uri(
-              `${this.metadata.url}/releases/tag/v${this.metadata.version}`,
-              global.create_app_launch_context(0, -1),
-            ),
-        },
-      )
-
-      SETTINGS.set_int('extension-version', this.metadata.version)
-    }
 
     Main.layoutManager.startInOverview = !SETTINGS.get_boolean(
       'hide-overview-on-startup',
@@ -120,7 +103,7 @@ export default class DashToPanelExtension extends Extension {
       startupCompleteHandler = Main.layoutManager.connect(
         'startup-complete',
         () => {
-          Main.sessionMode.hasOverview = this._realHasOverview
+          this._restoreHasOverview()
 
           // the extension initialization timing changed in g-s version 50 and the startup animation
           // is already running when the extension init code is executed. Since there is no way to
@@ -148,21 +131,31 @@ export default class DashToPanelExtension extends Extension {
         disabled.push(UBUNTU_DOCK_UUID)
         global.settings.set_strv('disabled-extensions', disabled)
 
-        // wait a bit so ubuntu dock can disable itself and restore the showappsbutton
-        ubuntuDockDelayId = GLib.timeout_add(
-          GLib.PRIORITY_DEFAULT,
-          200,
-          completeEnable,
-        )
+        // to disable ubuntu dock, gnome-shell disables the extensions that were
+        // enabled after it and enables them again, which can include this one
+        if (currentEnable != enableCount) return
       }
+
+      // wait a bit so ubuntu dock can disable itself and restore the showappsbutton
+      ubuntuDockDelayId = GLib.timeout_add(
+        GLib.PRIORITY_DEFAULT,
+        200,
+        completeEnable,
+      )
     } else completeEnable()
   }
 
   disable() {
-    if (ubuntuDockDelayId) GLib.Source.remove(ubuntuDockDelayId)
+    enableCount++
+
+    if (ubuntuDockDelayId) {
+      GLib.Source.remove(ubuntuDockDelayId)
+      ubuntuDockDelayId = 0
+    }
 
     PanelSettings.disable(SETTINGS)
-    panelManager.disable()
+    // there is no panel yet when enable() was still waiting
+    panelManager?.disable()
     PanelSettings.clearCache()
 
     DTP_EXTENSION = null
@@ -177,10 +170,12 @@ export default class DashToPanelExtension extends Extension {
 
     AppIcons.resetRecentlyClickedApp()
 
-    if (startupCompleteHandler) {
-      Main.layoutManager.disconnect(startupCompleteHandler)
-      startupCompleteHandler = null
-    }
+    if (startupCompleteHandler) this._restoreHasOverview()
+  }
+
+  _restoreHasOverview() {
+    Main.layoutManager.disconnect(startupCompleteHandler)
+    startupCompleteHandler = null
 
     Main.sessionMode.hasOverview = this._realHasOverview
   }
@@ -193,9 +188,8 @@ export default class DashToPanelExtension extends Extension {
           w.wm_class == 'org.gnome.Shell.Extensions',
       )
 
-      if (prefsWindow) Main.activateWindow(prefsWindow)
-
-      return
+      // the setting stays on when the preferences did not close normally
+      if (prefsWindow) return Main.activateWindow(prefsWindow)
     }
 
     super.openPreferences()
@@ -209,15 +203,18 @@ export default class DashToPanelExtension extends Extension {
   enableGlobalStyles() {
     let globalBorderRadius = SETTINGS.get_int('global-border-radius')
 
-    if (globalBorderRadius)
-      Main.layoutManager.uiGroup.add_style_class_name(
-        `br${globalBorderRadius * 4}`,
-      )
+    Main.layoutManager.uiGroup.add_style_class_name(
+      `br${globalBorderRadius * 4}`,
+    )
+    Main.layoutManager.uiGroup.add_style_class_name(
+      `tray-br${SETTINGS.get_int('tray-border-radius') * 4}`,
+    )
   }
 
   disableGlobalStyles() {
-    ;['br4', 'br8', 'br12', 'br16', 'br20'].forEach((c) =>
-      Main.layoutManager.uiGroup.remove_style_class_name(c),
-    )
+    ;[0, 4, 8, 12, 16, 20].forEach((radius) => {
+      Main.layoutManager.uiGroup.remove_style_class_name(`br${radius}`)
+      Main.layoutManager.uiGroup.remove_style_class_name(`tray-br${radius}`)
+    })
   }
 }

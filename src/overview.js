@@ -1,3 +1,4 @@
+// Modified by Tiago Santos since 2026-12-22 (see NOTICE).
 /*
  * This file is part of the Dash-To-Panel extension for Gnome 3
  *
@@ -76,6 +77,8 @@ export const Overview = class {
   }
 
   disable() {
+    this._endHotkeyPreviewCycle()
+
     this._signalsHandler.destroy()
     this._injectionsHandler.destroy()
     this._timeoutsHandler.destroy()
@@ -178,7 +181,7 @@ export const Overview = class {
       let activeWorkspace =
         Utils.DisplayWrapper.getWorkspaceManager().get_active_workspace()
       let windows = this.get_windows().filter(
-        (w) => w.get_workspace().index() == activeWorkspace.index(),
+        (w) => w.get_workspace() == activeWorkspace,
       )
 
       if (
@@ -286,18 +289,19 @@ export const Overview = class {
 
   _endHotkeyPreviewCycle(focusWindow) {
     if (this._hotkeyPreviewCycleInfo) {
-      global.stage.disconnect(this._hotkeyPreviewCycleInfo.capturedEventId)
-      this._hotkeyPreviewCycleInfo.appIcon.disconnect(
-        this._hotkeyPreviewCycleInfo.keyFocusOutId,
-      )
+      let { appIcon, currentWindow, keyFocusOutId, capturedEventId } =
+        this._hotkeyPreviewCycleInfo
+
+      global.stage.disconnect(capturedEventId)
+
+      if (!appIcon._destroyed) appIcon.disconnect(keyFocusOutId)
 
       if (focusWindow) {
-        this._hotkeyPreviewCycleInfo.appIcon._previewMenu.activateFocused()
-      } else this._hotkeyPreviewCycleInfo.appIcon._previewMenu.close()
+        appIcon._previewMenu.activateFocused()
+      } else appIcon._previewMenu.close()
 
-      this._hotkeyPreviewCycleInfo.appIcon.window =
-        this._hotkeyPreviewCycleInfo.currentWindow
-      delete this._hotkeyPreviewCycleInfo.appIcon._hotkeysCycle
+      appIcon.window = currentWindow
+      delete appIcon._hotkeysCycle
       this._hotkeyPreviewCycleInfo = 0
     }
   }
@@ -380,7 +384,6 @@ export const Overview = class {
   _disableHotKeys() {
     if (!this._hotKeysEnabled) return
 
-    let shortcutNumKeys = SETTINGS.get_string('shortcut-num-keys')
     let keys = [
       'app-hotkey-',
       'app-shift-hotkey-',
@@ -408,12 +411,12 @@ export const Overview = class {
           Main.wm._switchToApplication.bind(Main.wm),
         )
 
-        if (shortcutNumKeys == 'BOTH' || shortcutNumKeys == 'NUM_ROW')
-          Utils.addKeybinding(
-            GS_OPEN_HOTKEYS_KEY + i,
-            gsSettings,
-            Main.wm._openNewApplicationWindow.bind(Main.wm),
-          )
+        // does nothing for a key binding that was not removed
+        Utils.addKeybinding(
+          GS_OPEN_HOTKEYS_KEY + i,
+          gsSettings,
+          Main.wm._openNewApplicationWindow.bind(Main.wm),
+        )
       }
     }
 

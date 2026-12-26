@@ -1,7 +1,23 @@
+# Modified by Tiago Santos since 2026-10-09 (see NOTICE).
 # Basic Makefile
 
-UUID = dash-to-panel@jderose9.github.com
-MODULES = src/*.js src/stylesheet.css metadata.json COPYING README.md
+# Identity of the build. The source holds the public one.
+UUID_NAMESPACE = tiagosantosvdl.github.io
+PACKAGE = gnome-shell-extension-dash-to-panel-tiagosantosvdl
+PROJECT_URL = https://github.com/tiagosantosvdl/gnome-shell-extension-dash-to-panel
+RELEASE_URL = $(PROJECT_URL)/releases/tag/
+PACKAGE_FLAGS = --zip
+UUID = dash-to-panel@$(UUID_NAMESPACE)
+
+# Write the identity of the build into the built files.
+define SET_IDENTITY
+find $(1) -type f \( -name '*.js' -o -name '*.json' -o -name '*.ui' -o -name '*.xml' \) -exec sed -i \
+	-e 's|@tiagosantosvdl\.github\.io|@$(UUID_NAMESPACE)|g' \
+	-e 's|https://github\.com/tiagosantosvdl/gnome-shell-extension-dash-to-panel|$(PROJECT_URL)|g' {} +
+glib-compile-schemas --strict $(1)/schemas
+endef
+
+MODULES = src/*.js src/stylesheet.css metadata.json COPYING NOTICE README.md
 UI_MODULES = ui/*.ui
 IMAGES = ./* ../media/design/svg/dash-to-panel-logo-light.svg
 
@@ -15,12 +31,11 @@ else
 	INSTALLBASE = $(DESTDIR)/usr/share/gnome-shell/extensions
 	SHARE_PREFIX = $(DESTDIR)/usr/share
 endif
-INSTALLNAME = dash-to-panel@jderose9.github.com
+INSTALLNAME = $(UUID)
 
-# The command line passed variable VERSION is used to set the version string
-# in the metadata and in the generated zip-file. If no VERSION is passed, the
-# version is pulled from the latest git tag and the current commit SHA1 is
-# added to the metadata
+# VERSION is the integer extension version, defaulting to metadata.json; it is
+# also the release version (tag v<VERSION>, Debian version <VERSION>).
+# Development builds also record the current commit SHA1.
 ifdef VERSION
     ifdef TARGET
 		FILESUFFIX = _v$(VERSION)_$(TARGET)
@@ -28,8 +43,7 @@ ifdef VERSION
 		FILESUFFIX = _v$(VERSION)
 	endif
 else
-	LATEST_TAG = $(shell git describe --match "v[0-9]*" --abbrev=0 --tags HEAD)
-	VERSION = $(LATEST_TAG:v%=%)
+	VERSION = $(shell python3 -c 'import json; print(json.load(open("metadata.json"))["version"])')
 	COMMIT = $(shell git rev-parse HEAD)
 	FILESUFFIX =
 endif
@@ -111,3 +125,18 @@ ifneq ($(and $(COMMIT),$(VERSION)),)
 else ifneq ($(VERSION),)
 	sed -i 's/"version": [[:digit:]][[:digit:]]*/"version": $(VERSION)/'  _build/metadata.json;
 endif
+	$(call SET_IDENTITY,_build)
+
+# Debian package and checksums in dist/, without installing.
+.PHONY: release test _build
+release: _build
+	python3 scripts/package-release.py --build-dir _build --uuid $(UUID) --package $(PACKAGE) \
+		--url $(PROJECT_URL) --release-url $(RELEASE_URL) $(PACKAGE_FLAGS)
+
+# At most 1 GB per process and 5 minutes; tests/js_test.py has its own, shorter limit.
+test:
+	prlimit --data=1073741824 timeout --kill-after=10 300 python3 -B -m unittest discover -s tests -p '*test.py'
+
+# Settings of a checkout that builds with another identity. Last, so that they win and
+# the default target stays the same.
+-include .gitlab/internal.mk
