@@ -28,6 +28,8 @@ Download the package and `SHA256SUMS` from the
 `sha256sum --check --ignore-missing SHA256SUMS`.
 
 - **Debian and Ubuntu:** `sudo apt install ./gnome-shell-extension-dash-to-panel-tiagosantosvdl_<version>_all.deb`
+- **Gentoo:** add the [overlay](https://github.com/tiagosantosvdl/gentoo-overlay), then run
+  `emerge --ask gnome-extra/gnome-shell-extension-dash-to-panel-tiagosantosvdl`; no download needed
 - **Other distributions:** run
   `gnome-extensions install gnome-shell-extension-dash-to-panel-tiagosantosvdl_<version>.zip`
 
@@ -79,7 +81,7 @@ The packages are written to `dist/`. `make install` installs the extension for y
 
 Dash to Panel is by [@jderose9](https://github.com/jderose9), [@charlesg99](https://github.com/charlesg99) and the
 contributors and translators below. Much of the code comes from
-[Dash to Dock](https://micheleg.github.io/dash-to-dock/index.html) and
+[Dash to Dock](https://github.com/micheleg/dash-to-dock) and
 [ZorinOS Taskbar](https://github.com/ZorinOS/zorin-taskbar). Anchor positioning uses work from
 [Bottom Panel](https://github.com/Thoma5/gnome-shell-extension-bottompanel). Panel movement follows
 [Frippery Move Clock](http://frippery.org/extensions/) by R M Yorston, and inline-style traversal draws on

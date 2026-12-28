@@ -6,7 +6,7 @@
   "shell-version": [ "46", "47", "48", "49", "50", "51" ],
   "url": "https://github.com/tiagosantosvdl/gnome-shell-extension-dash-to-panel",
   "gettext-domain": "dash-to-panel",
-  "version": 82,
+  "version": 83,
   "donations": {
       "paypal": "charlesg99"
   }

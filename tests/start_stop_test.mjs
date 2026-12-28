@@ -8,6 +8,40 @@ import { anything, EventEmitter, loadModule, tick, Timers } from './helpers.mjs'
 
 const DOCK = 'ubuntu-dock@ubuntu.com'
 
+// The overview at login. Its startup animation waits for a layout, which the Shell
+// gives only to an overview that is not hidden, and login ends after the animation.
+class Overview extends EventEmitter {
+  visible = false
+  animated = null
+  #layouts = []
+  constructor(state) {
+    super()
+    this.state = state
+    this._overview = {
+      controls: {
+        layout_manager: {
+          ensureAllocation: () => new Promise((resolve) => this.#layouts.push(resolve)),
+        },
+      },
+    }
+  }
+  async startupAnimation() {
+    this.visible = true
+    await this._overview.controls.layout_manager.ensureAllocation()
+    this.state.layoutManager._startingUp = false
+    this.state.layoutManager.emit('startup-complete')
+  }
+  async layout() {
+    if (this.visible) this.#layouts.splice(0).forEach((resolve) => resolve())
+    await tick()
+  }
+  hide() {
+    if (!this.visible) return
+    this.visible = false
+    this.animated = this.state.animationInhibitors === 0
+  }
+}
+
 async function load({ dock, dockDisabled, windows = [] } = {}) {
   const timers = new Timers()
   const state = {
@@ -23,7 +57,9 @@ async function load({ dock, dockDisabled, windows = [] } = {}) {
       _startingUp: false,
       uiGroup: anything,
     }),
+    animationInhibitors: 0,
   }
+  state.overview = new Overview(state)
   globalThis.global = {
     settings: {
       get_strv: () => [...state.disabledExtensions],
@@ -32,13 +68,22 @@ async function load({ dock, dockDisabled, windows = [] } = {}) {
   }
   const { default: DashToPanelExtension } = await loadModule('../src/extension.js', {
     'gi://GLib': { default: timers.GLib },
-    'resource:///org/gnome/shell/misc/config.js': { PACKAGE_VERSION: '50.1' },
+    'gi://St': {
+      default: {
+        Settings: {
+          get: () => ({
+            inhibit_animations: () => state.animationInhibitors++,
+            uninhibit_animations: () => state.animationInhibitors--,
+          }),
+        },
+      },
+    },
     'resource:///org/gnome/shell/misc/signals.js': { EventEmitter },
     'resource:///org/gnome/shell/ui/main.js': {
       sessionMode: state.sessionMode,
       layoutManager: state.layoutManager,
       extensionManager: { _extensionOrder: dock ? [DOCK] : [] },
-      overview: { hide() {} },
+      overview: state.overview,
       activateWindow: (window) => state.activated.push(window),
     },
     'resource:///org/gnome/shell/extensions/extension.js': {
@@ -180,21 +225,166 @@ test('locking leaves the overview setting of the lock screen alone', async () =>
   assert.equal(state.sessionMode.hasOverview, false)
 })
 
-test('the overview that is skipped at login is available afterwards', async () => {
-  for (const disableEarly of [false, true]) {
+// GNOME Shell reads hasOverview when it starts the animation of the login, which
+// can be while the extension still waits for the monitor data.
+test('the overview does not start at login', async () => {
+  const state = await load()
+  state.values['hide-overview-on-startup'] = true
+  state.layoutManager._startingUp = true
+  const enabled = state.extension.enable()
+  assert.equal(state.sessionMode.hasOverview, false)
+  state.inits[0].resolve()
+  await enabled
+  assert.equal(state.sessionMode.hasOverview, false)
+  state.layoutManager._startingUp = false
+  state.layoutManager.emit('startup-complete')
+  assert.equal(state.sessionMode.hasOverview, true)
+  assert.equal(state.layoutManager.handlerCount, 0)
+})
+
+test('an overview that started before the extension closes at once and login ends', async () => {
+  const state = await load()
+  state.values['hide-overview-on-startup'] = true
+  state.layoutManager._startingUp = true
+  state.overview.startupAnimation()
+  state.extension.enable()
+  await tick()
+  // hidden before its first layout, it would block the login
+  assert.equal(state.overview.visible, true)
+  await state.overview.layout()
+  assert.equal(state.overview.visible, false)
+  assert.equal(state.overview.animated, false)
+  assert.equal(state.animationInhibitors, 0)
+  assert.equal(state.layoutManager._startingUp, false)
+  assert.equal(state.sessionMode.hasOverview, true)
+  assert.equal(state.layoutManager.handlerCount, 0)
+})
+
+test('an overview that is open when login ends closes', async () => {
+  // Ubuntu's Shell can start it whatever hasOverview says
+  const state = await load()
+  state.values['hide-overview-on-startup'] = true
+  state.layoutManager._startingUp = true
+  state.extension.enable()
+  state.overview.startupAnimation()
+  await state.overview.layout()
+  assert.equal(state.layoutManager._startingUp, false)
+  assert.equal(state.overview.visible, false)
+  assert.equal(state.overview.animated, false)
+})
+
+test('the overview closes when the extension starts after the login', async () => {
+  const state = await load()
+  state.values['hide-overview-on-startup'] = true
+  state.overview.visible = true
+  state.extension.enable()
+  await tick()
+  assert.equal(state.overview.visible, false)
+  assert.equal(state.overview.animated, false)
+  // nothing would switch it on again
+  assert.equal(state.sessionMode.hasOverview, true)
+  assert.equal(state.layoutManager.handlerCount, 0)
+
+  // only the first start belongs to the login
+  state.extension.disable()
+  state.overview.visible = true
+  state.extension.enable()
+  await tick()
+  assert.equal(state.overview.visible, true)
+})
+
+test('the overview shows at login when the setting is off', async () => {
+  for (const startingUp of [true, false]) {
+    const state = await load()
+    state.layoutManager._startingUp = startingUp
+    if (startingUp) state.overview.startupAnimation()
+    else state.overview.visible = true
+    const enabled = state.extension.enable()
+    assert.equal(state.sessionMode.hasOverview, true)
+    state.inits[0].resolve()
+    await enabled
+    await state.overview.layout()
+    assert.equal(state.layoutManager._startingUp, false)
+    assert.equal(state.overview.visible, true)
+    assert.equal(state.sessionMode.hasOverview, true)
+  }
+})
+
+test('disabling during the login leaves the Shell as it was when the login ends', async () => {
+  // The Shell shrinks and hides its interface when hasOverview is off, and shows it
+  // again only when it is still off at the start of the animation.
+  for (const restart of [false, true]) {
     const state = await load()
     state.values['hide-overview-on-startup'] = true
     state.layoutManager._startingUp = true
-    const enabled = state.extension.enable()
-    state.inits[0].resolve()
-    await enabled
+    state.extension.enable()
+    state.extension.disable()
     assert.equal(state.sessionMode.hasOverview, false)
-    if (disableEarly) state.extension.disable()
-    else state.layoutManager.emit('startup-complete')
+    if (restart) state.extension.enable()
+    assert.equal(state.sessionMode.hasOverview, false)
+    state.layoutManager._startingUp = false
+    state.layoutManager.emit('startup-complete')
     assert.equal(state.sessionMode.hasOverview, true)
     assert.equal(state.layoutManager.handlerCount, 0)
-    if (!disableEarly) state.extension.disable()
   }
+})
+
+test('disabling before the overview is closed leaves it open', async () => {
+  const state = await load()
+  state.values['hide-overview-on-startup'] = true
+  state.layoutManager._startingUp = true
+  state.overview.startupAnimation()
+  state.extension.enable()
+  state.extension.disable()
+  await state.overview.layout()
+  assert.equal(state.overview.visible, true)
+  assert.equal(state.layoutManager._startingUp, false)
+  assert.equal(state.sessionMode.hasOverview, true)
+  assert.equal(state.layoutManager.handlerCount, 0)
+})
+
+test('restarting before the overview is closed closes it', async () => {
+  const state = await load()
+  state.values['hide-overview-on-startup'] = true
+  state.layoutManager._startingUp = true
+  state.overview.startupAnimation()
+  state.extension.enable()
+  state.extension.disable()
+  state.extension.enable()
+  await state.overview.layout()
+  assert.equal(state.overview.visible, false)
+  assert.equal(state.layoutManager._startingUp, false)
+  assert.equal(state.sessionMode.hasOverview, true)
+})
+
+test('locking during the login leaves the overview setting of each mode alone', async () => {
+  const state = await load()
+  state.values['hide-overview-on-startup'] = true
+  state.layoutManager._startingUp = true
+  state.extension.enable()
+  // the Shell sets both values at every change of the session mode
+  Object.assign(state.sessionMode, { currentMode: 'unlock-dialog', hasOverview: false })
+  state.extension.disable()
+  state.layoutManager._startingUp = false
+  state.layoutManager.emit('startup-complete')
+  assert.equal(state.sessionMode.hasOverview, false)
+  assert.equal(state.layoutManager.handlerCount, 0)
+})
+
+test('unlocking during the login keeps the overview away', async () => {
+  const state = await load()
+  state.values['hide-overview-on-startup'] = true
+  state.layoutManager._startingUp = true
+  state.extension.enable()
+  Object.assign(state.sessionMode, { currentMode: 'unlock-dialog', hasOverview: false })
+  state.extension.disable()
+  Object.assign(state.sessionMode, { currentMode: 'user', hasOverview: true })
+  state.extension.enable()
+  assert.equal(state.sessionMode.hasOverview, false)
+  state.layoutManager._startingUp = false
+  state.layoutManager.emit('startup-complete')
+  assert.equal(state.sessionMode.hasOverview, true)
+  assert.equal(state.layoutManager.handlerCount, 0)
 })
 
 test('the preferences open again after they were closed the hard way', async () => {

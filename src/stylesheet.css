@@ -262,3 +262,9 @@
 #uiGroup.tray-br20 .dashtopanelMainPanel .panel-button {
 	border-radius: 20px !important;
 }
+
+/* The theme of gnome-shell sets bold on the panel and again on each button */
+#panel.dashtopanelMainPanel,
+#panel.dashtopanelMainPanel .panel-button {
+	font-weight: normal !important;
+}

@@ -30,7 +30,7 @@ class SourceMetadataTest(unittest.TestCase):
         metadata = json.loads(SOURCE_METADATA.read_text())
         self.assertEqual(metadata["uuid"], NAME + "@tiagosantosvdl.github.io")
         self.assertIs(type(metadata["version"]), int)
-        self.assertEqual(metadata["version"], 82)
+        self.assertEqual(metadata["version"], 83)
         self.assertNotIn("version-name", metadata)
         self.assertEqual(metadata["url"], "https://github.com/tiagosantosvdl/gnome-shell-extension-" + NAME)
 

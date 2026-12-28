@@ -21,8 +21,8 @@
 import Gio from 'gi://Gio'
 import GLib from 'gi://GLib'
 import Shell from 'gi://Shell'
+import St from 'gi://St'
 
-import * as Config from 'resource:///org/gnome/shell/misc/config.js'
 import * as Main from 'resource:///org/gnome/shell/ui/main.js'
 import { EventEmitter } from 'resource:///org/gnome/shell/misc/signals.js'
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js'
@@ -35,7 +35,7 @@ import * as Utils from './utils.js'
 const UBUNTU_DOCK_UUID = 'ubuntu-dock@ubuntu.com'
 
 let panelManager
-let startupCompleteHandler
+let startupCompleteHandler = 0
 let ubuntuDockDelayId = 0
 let enableCount = 0
 
@@ -51,8 +51,6 @@ export let tracker = null
 export default class DashToPanelExtension extends Extension {
   constructor(metadata) {
     super(metadata)
-
-    this._realHasOverview = Main.sessionMode.hasOverview
 
     //create an object that persists until gnome-shell is restarted, even if the extension is disabled
     PERSISTENTSTORAGE = {}
@@ -79,6 +77,15 @@ export default class DashToPanelExtension extends Extension {
     //create a global object that can emit signals and conveniently expose functionalities to other extensions
     global.dashToPanel = new EventEmitter()
 
+    // before the first wait, because gnome-shell can start the overview during it
+    if (SETTINGS.get_boolean('hide-overview-on-startup')) {
+      if (Main.layoutManager._startingUp) skipStartupOverview()
+
+      // other extensions can delay the first start until the login has ended
+      if (Main.layoutManager._startingUp || currentEnable == 1)
+        closeStartupOverview()
+    }
+
     // reset to be safe
     SETTINGS.set_boolean('prefs-opened', false)
 
@@ -94,24 +101,6 @@ export default class DashToPanelExtension extends Extension {
     Main.layoutManager.startInOverview = !SETTINGS.get_boolean(
       'hide-overview-on-startup',
     )
-
-    if (
-      SETTINGS.get_boolean('hide-overview-on-startup') &&
-      Main.layoutManager._startingUp
-    ) {
-      Main.sessionMode.hasOverview = false
-      startupCompleteHandler = Main.layoutManager.connect(
-        'startup-complete',
-        () => {
-          this._restoreHasOverview()
-
-          // the extension initialization timing changed in g-s version 50 and the startup animation
-          // is already running when the extension init code is executed. Since there is no way to
-          // prevent the animation from running, hide the overview when it completes
-          if (Config.PACKAGE_VERSION >= '50') Main.overview.hide()
-        },
-      )
-    }
 
     this.enableGlobalStyles()
 
@@ -169,15 +158,6 @@ export default class DashToPanelExtension extends Extension {
     this.disableGlobalStyles()
 
     AppIcons.resetRecentlyClickedApp()
-
-    if (startupCompleteHandler) this._restoreHasOverview()
-  }
-
-  _restoreHasOverview() {
-    Main.layoutManager.disconnect(startupCompleteHandler)
-    startupCompleteHandler = null
-
-    Main.sessionMode.hasOverview = this._realHasOverview
   }
 
   openPreferences() {
@@ -216,5 +196,57 @@ export default class DashToPanelExtension extends Extension {
       Main.layoutManager.uiGroup.remove_style_class_name(`br${radius}`)
       Main.layoutManager.uiGroup.remove_style_class_name(`tray-br${radius}`)
     })
+  }
+}
+
+// gnome-shell reads hasOverview twice during the login: to shrink and hide its interface,
+// and to choose the animation that shows it again. Restoring the value in between would
+// leave the interface hidden, so it stays off until the login ends, also when the
+// extension is disabled before that.
+function skipStartupOverview() {
+  let { currentMode, hasOverview } = Main.sessionMode
+
+  Main.sessionMode.hasOverview = false
+
+  if (startupCompleteHandler) return
+
+  startupCompleteHandler = Main.layoutManager.connect(
+    'startup-complete',
+    () => {
+      Main.layoutManager.disconnect(startupCompleteHandler)
+      startupCompleteHandler = 0
+
+      // the lock screen has its own value
+      if (Main.sessionMode.currentMode == currentMode)
+        Main.sessionMode.hasOverview = hasOverview
+
+      if (SETTINGS?.get_boolean('hide-overview-on-startup'))
+        closeStartupOverview()
+    },
+  )
+}
+
+// From gnome-shell 50 on, the overview can be open before the extension starts.
+async function closeStartupOverview() {
+  let currentEnable = enableCount
+
+  if (!Main.overview.visible) return
+
+  // The startup animation waits for the first layout of the overview, which a hidden
+  // overview does not get. The login would never end and gnome-shell would ignore all input.
+  if (Main.layoutManager._startingUp) {
+    await Main.overview._overview.controls.layout_manager.ensureAllocation()
+
+    if (currentEnable != enableCount) return
+  }
+
+  let settings = St.Settings.get()
+
+  settings.inhibit_animations()
+
+  try {
+    Main.overview.hide()
+  } finally {
+    settings.uninhibit_animations()
   }
 }
